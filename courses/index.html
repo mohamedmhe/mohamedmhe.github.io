@@ -72,7 +72,7 @@ tbody tr{cursor:pointer}tbody tr:hover,tbody tr.on{background:var(--panel)}tbody
 </section>
 <section class="card">
   <h2>Évolution du poids</h2>
-  <div class="places" id="wrange"><button type="button" data-r="runs" aria-pressed="true">Période des courses</button><button type="button" data-r="all" aria-pressed="false">Tout l'historique</button><button type="button" data-r="now" aria-pressed="false">Depuis la reprise</button></div>
+  <div class="places" id="wrange"><button type="button" data-r="runs" aria-pressed="true">2016 à 2018</button><button type="button" data-r="all" aria-pressed="false">Tout l'historique</button><button type="button" data-r="now" aria-pressed="false">Depuis la reprise</button></div>
   <p class="lede" id="wsum" style="margin:0 0 10px"></p>
   <div id="wchart" style="position:relative"></div>
   <p class="note">Points bleus : pesées Samsung Health (jusqu'en 2024). Points verts : pesées notées depuis ta reprise. Points rouges : jours de course. Pointillés : période sans pesée.</p>
@@ -103,8 +103,9 @@ document.getElementById('f').addEventListener('submit', async (e) => {
   try { const runs = await unlock(document.getElementById('pw').value); document.getElementById('lock').hidden = true; document.querySelector('main').hidden = false; start(runs.runs, runs.weights); }
   catch (x) { err.textContent = 'Code incorrect.'; btn.disabled = false; }
 });
-function start(RUNS, WEIGHTS) {
-const PLACES = [...new Set(RUNS.filter((r) => r.place && r.place !== 'Sans GPS' && r.route && r.route.length > 1).map((r) => r.place))];
+function start(ALL, WEIGHTS) {
+const RUNS = ALL.filter((r) => r.kind !== 'hike'), HIKES = ALL.filter((r) => r.kind === 'hike');
+const PLACES = [...new Set(ALL.filter((r) => r.place && r.place !== 'Sans GPS' && r.route && r.route.length > 1).map((r) => r.place))];
 const $ = (i) => document.getElementById(i);
 const fr = (n, d) => Number(n).toLocaleString('fr-FR', {maximumFractionDigits: d ?? 0});
 const pace = (p) => { let m = Math.floor(p), s = Math.round((p - m) * 60); if (s === 60) { m++; s = 0; } return m + "'" + String(s).padStart(2, '0') + '"'; };
@@ -118,11 +119,11 @@ const km = RUNS.reduce((a, r) => a + r.km, 0), hrs = RUNS.reduce((a, r) => a + r
 const longest = Math.max(...RUNS.map((r) => r.km));
 const dplus = RUNS.reduce((a, r) => a + (r.gain || 0), 0), maxg = RUNS.reduce((a, r) => (r.gain || 0) > (a.gain || 0) ? r : a, RUNS[0]);
 const best = Math.min(...RUNS.filter((r) => r.km >= 5).map((r) => r.pace));
-$('lede').textContent = `${RUNS.length} courses enregistrées pour ${fr(km)} km. La plus longue : ${fr(longest, 2)} km.`;
+$('lede').textContent = `${RUNS.length} courses enregistrées pour ${fr(km)} km. La plus longue : ${fr(longest, 2)} km.` + (HIKES.length ? ` Plus ${HIKES.length} randonnée${HIKES.length > 1 ? 's' : ''} (en vert sur la carte, hors statistiques de course).` : '');
 $('kpis').innerHTML = [['Courses', RUNS.length], ['Kilomètres', fr(km)], ['Heures de course', fr(hrs)], ['Plus longue sortie', fr(longest, 2) + ' km'], ['Meilleure allure (5 km+)', pace(best) + '/km <small style="font-size:13px;color:var(--muted)">' + kmh(best) + '</small>'], ['Dénivelé positif total', fr(dplus) + ' m'], ['Plus gros D+', fr(maxg.gain) + ' m <small style="font-size:13px;color:var(--muted)">' + date(maxg.date) + '</small>']]
   .map(([l, v]) => `<div class="card k"><span>${l}</span><b>${v}</b></div>`).join('');
 
-let place = [...RUNS].reverse().find((r) => PLACES.includes(r.place))?.place || PLACES[0], sel = null;
+let place = [...ALL].reverse().find((r) => PLACES.includes(r.place))?.place || PLACES[0], sel = null;
 const map = L.map('map', {scrollWheelZoom: false});
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
 const layer = L.layerGroup().addTo(map);
@@ -131,36 +132,36 @@ $('places').innerHTML = PLACES.map((p) => `<button type="button" data-p="${p}" a
 $('places').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; place = b.dataset.p; sel = null; draw(true); });
 
 function info(r) {
-  return `${date(r.date)} de ${r.time} à ${r.end ?? '?'} · ${fr(r.km, 2)} km en ${dur(r.min)} · allure ${pk(r.pace)}` + (r.gain != null ? ` · D+ ${r.gain} m / D- ${r.loss ?? 0} m` : '') + (r.w != null ? ` · ${r.wq === 'pesée du jour' ? '' : '≈ '}${fr(r.w, 1)} kg` : '') + (r.kcal ? ` · ${r.kcal} kcal` : '');
+  return `${r.kind === 'hike' ? 'Randonnée' + (r.name ? ' « ' + r.name + ' »' : '') + ' · ' : ''}${date(r.date)} de ${r.time} à ${r.end ?? '?'} · ${fr(r.km, 2)} km en ${dur(r.min)} · allure ${pk(r.pace)}` + (r.gain != null ? ` · D+ ${r.gain} m / D- ${r.loss ?? 0} m` : '') + (r.w != null ? ` · ${r.wq === 'pesée du jour' ? '' : '≈ '}${fr(r.w, 1)} kg` : '') + (r.kcal ? ` · ${r.kcal} kcal` : '');
 }
 function select(id) {
-  const r = RUNS.find((x) => x.id === id); if (!r) return;
+  const r = ALL.find((x) => x.id === id); if (!r) return;
   sel = id; const moved = r.place !== place && PLACES.includes(r.place); if (moved) place = r.place;
   draw(moved);
 }
 function draw(fit) {
   document.querySelectorAll('#places button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.p === place)));
   layer.clearLayers(); window.__marker = null;
-  const here = RUNS.filter((r) => r.place === place && r.route.length > 1);
+  const here = ALL.filter((r) => r.place === place && r.route.length > 1);
   let selLine = null; const bounds = [];
   here.forEach((r) => {
     const on = r.id === sel;
-    const line = L.polyline(r.route, {color: on ? '#e8462b' : '#2563eb', weight: on ? 6 : 3, opacity: sel ? (on ? 1 : 0.35) : 0.75});
+    const line = L.polyline(r.route, {color: on ? '#e8462b' : r.kind === 'hike' ? '#16a34a' : '#2563eb', weight: on ? 6 : 3, opacity: sel ? (on ? 1 : 0.35) : 0.75});
     line.bindTooltip(info(r), {sticky: true}); line.on('click', () => select(r.id));
     line.addTo(layer); bounds.push(...r.route); if (on) selLine = line;
   });
   if (selLine) { selLine.bringToFront(); L.circleMarker(selLine.getLatLngs()[0], {radius: 7, color: '#fff', weight: 2, fillColor: '#e8462b', fillOpacity: 1}).bindTooltip('Départ').addTo(layer); window.__marker = L.circleMarker(selLine.getLatLngs()[0], {radius: 6, color: '#fff', weight: 2, fillColor: '#14161a', fillOpacity: 1}).addTo(layer); map.fitBounds(selLine.getBounds(), {padding: [30, 30]}); }
   else if (fit && bounds.length) map.fitBounds(bounds, {padding: [20, 20]});
-  const r = RUNS.find((x) => x.id === sel && x.place === place);
+  const r = ALL.find((x) => x.id === sel && x.place === place);
   $('info').textContent = r ? info(r) : `${here.length} courses à ${place}, ${fr(here.reduce((a, x) => a + x.km, 0))} km au total.`;
-  profile(RUNS.find((x) => x.id === sel));
+  profile(ALL.find((x) => x.id === sel));
   document.querySelectorAll('#rows tr').forEach((tr) => tr.classList.toggle('on', tr.dataset.id === sel));
 }
 function profile(r) {
   const box = $('detail');
   if (!r) { box.hidden = true; return; }
   box.hidden = false;
-  $('d-title').textContent = `${date(r.date)} · ${r.place}`;
+  $('d-title').textContent = `${r.kind === 'hike' ? 'Randonnée' + (r.name ? ' « ' + r.name + ' »' : '') + ' · ' : ''}${date(r.date)} · ${r.place}`;
   $('d-sub').textContent = `Départ ${r.time}, arrivée ${r.end ?? '?'}`;
   const P0 = r.prof || [];
   const st = [['Distance', fr(r.km, 2) + ' km'], ['Durée', dur(r.min)], ['Allure moyenne', pace(r.pace) + '/km'], ['Vitesse moyenne', kmh(r.pace)], ['Poids ce jour-là', r.w != null ? (r.wq === 'pesée du jour' ? '' : '≈ ') + fr(r.w, 1) + ' kg <small style="font-size:12px;color:var(--muted)">' + esc(r.wq) + '</small>' : 'pas de pesée proche']];
@@ -248,7 +249,7 @@ addEventListener('resize', () => mchart());
 let wr = 'runs';
 $('wrange').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; wr = b.dataset.r; document.querySelectorAll('#wrange button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); wchart(); });
 function wchart() {
-  const box = $('wchart'), first = RUNS[0].date, last = RUNS[RUNS.length - 1].date;
+  const box = $('wchart'), first = '2016-08-07', last = '2018-03-31';
   const pts = WEIGHTS.filter((w) => wr === 'all' || (wr === 'now' ? w[0] >= '2026-11-01' : (w[0] >= first.slice(0, 7) + '-01' && w[0] <= last)));
   if (pts.length < 2) { box.innerHTML = '<p class="note">Pas assez de pesées.</p>'; return; }
   const T = (d) => Date.parse(d + 'T12:00:00Z');
@@ -281,7 +282,7 @@ function wchart() {
 }
 wchart();
 addEventListener('resize', () => wchart());
-$('rows').innerHTML = [...RUNS].reverse().map((r) => `<tr data-id="${esc(r.id)}"><td>${date(r.date)}</td><td>${esc(r.time)}</td><td>${esc(r.end ?? '')}</td><td>${esc(r.place)}</td><td class="n">${fr(r.km, 2)}</td><td class="n">${dur(r.min)}</td><td class="n">${pace(r.pace)}</td><td class="n">${kmh(r.pace)}</td><td class="n">${r.gain ?? ''}</td><td class="n">${r.loss ?? ''}</td><td class="n">${r.w != null ? fr(r.w, 1) + ' kg' : ''}</td><td class="n">${r.kcal || ''}</td></tr>`).join('');
+$('rows').innerHTML = [...ALL].reverse().map((r) => `<tr data-id="${esc(r.id)}"><td>${date(r.date)}</td><td>${esc(r.time)}</td><td>${esc(r.end ?? '')}</td><td>${esc(r.place)}${r.kind === 'hike' ? ' · rando' : ''}</td><td class="n">${fr(r.km, 2)}</td><td class="n">${dur(r.min)}</td><td class="n">${pace(r.pace)}</td><td class="n">${kmh(r.pace)}</td><td class="n">${r.gain ?? ''}</td><td class="n">${r.loss ?? ''}</td><td class="n">${r.w != null ? fr(r.w, 1) + ' kg' : ''}</td><td class="n">${r.kcal || ''}</td></tr>`).join('');
 $('rows').addEventListener('click', (e) => { const tr = e.target.closest('tr'); if (!tr) return; select(tr.dataset.id); $('map').scrollIntoView({behavior: 'smooth', block: 'center'}); });
 draw(true);
 }
